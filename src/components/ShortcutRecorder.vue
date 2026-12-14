@@ -39,7 +39,7 @@ function onKeyDown(event: KeyboardEvent) {
   <button
     type="button"
     class="input w-40 text-center"
-    :class="recording && 'border-blue-500 ring-2 ring-blue-500/20'"
+    :class="recording && 'border-indigo-500 ring-2 ring-indigo-500/20'"
     @focus="recording = true"
     @blur="recording = false"
     @keydown="onKeyDown"

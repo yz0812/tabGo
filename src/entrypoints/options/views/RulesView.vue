@@ -5,6 +5,7 @@ import FavIcon from '@/components/FavIcon.vue';
 import { useBrowserTabs } from '@/composables/useBrowserTabs';
 import { useSettings } from '@/composables/useSettings';
 import { extractHostname } from '@/utils/domain';
+import { matchesGroup } from '@/utils/groupWhitelist';
 import { assignDomainToGroup, removeDomainFromGroups, updateSetting } from '@/utils/settings';
 
 const props = defineProps<{ query: URLSearchParams }>();
@@ -165,6 +166,9 @@ async function deleteGroup(name: string) {
               <button class="btn btn-danger px-1.5" title="删除分组" @click="deleteGroup(name)"><AppIcon name="trash" /></button>
             </div>
           </div>
+          <a v-if="matchesGroup(name, settings.groupWhitelist)" class="protection-badge mb-3" href="#/group-whitelist">
+            <AppIcon name="shield" :size="14" />已命中分组白名单，暂停归入此组
+          </a>
           <div class="flex flex-wrap items-center gap-1.5">
             <span v-for="domain in domains" :key="domain" class="chip">
               {{ domain }}
@@ -183,7 +187,7 @@ async function deleteGroup(name: string) {
                 @keydown.esc="addingTo = null"
               />
             </form>
-            <button v-else class="chip border border-dashed border-slate-300 bg-transparent hover:border-blue-400 hover:text-blue-600 dark:border-slate-600" @click="addingTo = name">
+            <button v-else class="chip border border-dashed border-slate-300 bg-transparent hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300 dark:border-slate-600" @click="addingTo = name">
               <AppIcon name="plus" :size="12" />域名
             </button>
           </div>
@@ -209,7 +213,7 @@ async function deleteGroup(name: string) {
               <div class="truncate text-sm">{{ site.key }}</div>
               <div class="muted truncate text-xs">
                 {{ site.whitelistRule ? '白名单' : site.name }}
-                <span v-if="site.aliasRule" class="text-blue-600 dark:text-blue-400">· 自定义</span>
+                <span v-if="site.aliasRule" class="text-indigo-600 dark:text-indigo-400">· 自定义</span>
               </div>
             </div>
             <span class="muted text-xs">{{ site.tabCount }}</span>

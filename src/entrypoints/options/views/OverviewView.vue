@@ -5,6 +5,7 @@ import AppIcon from '@/components/AppIcon.vue';
 import FavIcon from '@/components/FavIcon.vue';
 import { useBrowserTabs, type Tab, type TabGroup } from '@/composables/useBrowserTabs';
 import { useSettings } from '@/composables/useSettings';
+import { matchesGroup } from '@/utils/groupWhitelist';
 import { GROUP_COLOR_HEX } from '@/utils/colors';
 import { sendMessage, type WindowAction } from '@/utils/messages';
 
@@ -14,11 +15,11 @@ const expanded = ref(new Set<number>());
 const busy = ref(false);
 
 const stats = computed(() => [
-  { label: '窗口', value: windows.value.length },
-  { label: '标签页', value: tabs.value.length },
-  { label: '分组', value: groups.value.length },
-  { label: '自定义规则', value: Object.values(settings.groupNames).flat().length },
-]);
+  { label: '窗口', icon: 'window', value: windows.value.length },
+  { label: '标签页', icon: 'squares', value: tabs.value.length },
+  { label: '分组', icon: 'tag', value: groups.value.length },
+  { label: '自定义规则', icon: 'pencil', value: Object.values(settings.groupNames).flat().length },
+] as const);
 
 function toggleExpanded(groupId: number) {
   const next = new Set(expanded.value);
@@ -67,33 +68,36 @@ function hostOf(url = '') {
 <template>
   <div class="space-y-5">
     <!-- 统计 + 全局操作 -->
-    <div class="flex flex-wrap items-stretch gap-3">
-      <div v-for="stat in stats" :key="stat.label" class="card min-w-28 px-4 py-3">
-        <div class="text-2xl font-bold text-blue-600 dark:text-blue-400">{{ stat.value }}</div>
-        <div class="muted text-xs">{{ stat.label }}</div>
+    <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div v-for="stat in stats" :key="stat.label" class="card flex items-center justify-between gap-2 px-5 py-4">
+        <div>
+          <div class="muted">{{ stat.label }}</div>
+          <div class="mt-1 text-2xl font-semibold tabular-nums">{{ stat.value }}</div>
+        </div>
+        <div class="stat-icon"><AppIcon :name="stat.icon" :size="20" /></div>
       </div>
-      <div class="ml-auto flex flex-wrap items-center gap-2">
-        <button class="btn btn-primary" :disabled="busy" @click="runAll('regroup')">
-          <AppIcon name="bolt" />全部重新分组
-        </button>
-        <button class="btn btn-secondary" :disabled="busy" @click="runAll('collapseAll')">
-          <AppIcon name="collapse" />全部折叠
-        </button>
-        <button class="btn btn-secondary" :disabled="busy" @click="runAll('expandAll')">
-          <AppIcon name="expand" />全部展开
-        </button>
-        <button class="btn btn-secondary" :disabled="busy" @click="runAll('ungroupAll')">
-          <AppIcon name="unlink" />取消全部分组
-        </button>
-      </div>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <button class="btn btn-primary" :disabled="busy" @click="runAll('regroup')">
+        <AppIcon name="bolt" />全部重新分组
+      </button>
+      <button class="btn btn-secondary" :disabled="busy" @click="runAll('collapseAll')">
+        <AppIcon name="collapse" />全部折叠
+      </button>
+      <button class="btn btn-secondary" :disabled="busy" @click="runAll('expandAll')">
+        <AppIcon name="expand" />全部展开
+      </button>
+      <button class="btn btn-secondary" :disabled="busy" @click="runAll('ungroupAll')">
+        <AppIcon name="unlink" />取消全部分组
+      </button>
     </div>
 
     <!-- 窗口 -->
     <section v-for="(win, index) in windows" :key="win.id" class="card overflow-hidden">
-      <header class="flex items-center gap-3 border-b border-slate-100 px-5 py-3 dark:border-slate-700">
+      <header class="flex flex-wrap items-center gap-3 border-b border-slate-100 px-5 py-3 dark:border-slate-700">
         <AppIcon name="window" :size="18" class="text-slate-400" />
         <span class="font-semibold">窗口 {{ index + 1 }}</span>
-        <span v-if="win.focused" class="chip bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300">当前窗口</span>
+        <span v-if="win.focused" class="chip bg-indigo-50 text-indigo-700 dark:bg-indigo-900/55 dark:text-indigo-300">当前窗口</span>
         <span class="muted text-sm">{{ win.tabCount }} 个标签 · {{ win.groups.length }} 个分组</span>
         <div class="ml-auto flex gap-1">
           <button class="btn btn-ghost" @click="runWindow('regroup', win.id)"><AppIcon name="bolt" />分组</button>
@@ -115,12 +119,17 @@ function hostOf(url = '') {
               <span class="truncate text-sm font-medium">{{ group.title || '（未命名）' }}</span>
               <span class="muted text-xs">{{ groupTabs.length }}</span>
             </button>
-            <button class="btn btn-ghost px-1.5" :title="group.collapsed ? '展开' : '折叠'" @click="toggleCollapsed(group)">
-              <AppIcon :name="group.collapsed ? 'expand' : 'collapse'" />
-            </button>
-            <button class="btn btn-ghost px-1.5" title="取消该分组" @click="ungroup(groupTabs)">
-              <AppIcon name="unlink" />
-            </button>
+            <a v-if="matchesGroup(group.title, settings.groupWhitelist)" href="#/group-whitelist" class="protection-badge" title="管理分组白名单">
+              <AppIcon name="shield" :size="14" />已保护
+            </a>
+            <template v-else>
+              <button class="btn btn-ghost px-1.5" :title="group.collapsed ? '展开' : '折叠'" @click="toggleCollapsed(group)">
+                <AppIcon :name="group.collapsed ? 'expand' : 'collapse'" />
+              </button>
+              <button class="btn btn-ghost px-1.5" title="取消该分组" @click="ungroup(groupTabs)">
+                <AppIcon name="unlink" />
+              </button>
+            </template>
           </div>
           <ul v-if="expanded.has(group.id)" class="border-t border-slate-100 py-1 dark:border-slate-700">
             <li

@@ -2,7 +2,7 @@
   "name": "tabgo",
   "description": "Automatically group tabs and manage a whitelist",
   "private": true,
-  "version": "3.0.0",
+  "version": "3.1.0",
   "type": "module",
   "scripts": {
     "dev": "wxt",

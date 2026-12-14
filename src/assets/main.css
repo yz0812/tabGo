@@ -1,7 +1,16 @@
 @import 'tailwindcss';
 
 @theme {
+  --color-brand: #4F46E5;
+  --color-mist: #F7F8FD;
+  --color-ink: #191d34;
+  --color-slate-200: #e1e5f1;
   --font-sans: system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+}
+
+/* 扩展页有浏览器注入的默认字号，层外声明让控制台和弹窗保持一致。 */
+body {
+  @apply font-sans text-sm;
 }
 
 @layer base {
@@ -9,7 +18,11 @@
     color-scheme: light dark;
   }
   body {
-    @apply bg-slate-50 text-slate-800 antialiased dark:bg-slate-900 dark:text-slate-100;
+    @apply bg-mist text-ink antialiased dark:bg-slate-900 dark:text-slate-100;
+    accent-color: var(--color-brand);
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-indigo-600 dark:outline-indigo-400;
   }
   button:not(:disabled),
   [role='button'] {
@@ -19,13 +32,20 @@
 
 @layer components {
   .card {
-    @apply rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800;
+    @apply rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800;
+    box-shadow: 0 2px 5px #25276106, 0 1px 2px #25276105;
+  }
+  .protection-badge {
+    @apply inline-flex shrink-0 items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-800 dark:bg-indigo-900/55 dark:text-indigo-200;
+  }
+  .stat-icon {
+    @apply grid size-10 shrink-0 place-items-center rounded-xl bg-indigo-50 text-brand dark:bg-indigo-900/55 dark:text-indigo-300;
   }
   .btn {
     @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors disabled:opacity-50;
   }
   .btn-primary {
-    @apply bg-blue-600 text-white hover:bg-blue-700;
+    @apply bg-brand text-white shadow-xs hover:bg-indigo-700;
   }
   .btn-secondary {
     @apply border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700;
@@ -37,7 +57,7 @@
     @apply text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950;
   }
   .input {
-    @apply w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm outline-none placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-slate-600 dark:bg-slate-900;
+    @apply w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none placeholder:text-slate-500 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-600 dark:bg-slate-900 dark:placeholder:text-slate-400;
   }
   .chip {
     @apply inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-700 dark:bg-slate-700 dark:text-slate-200;
@@ -46,6 +66,6 @@
     @apply text-slate-500 dark:text-slate-400;
   }
   .section-title {
-    @apply text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400;
+    @apply text-sm font-semibold tracking-wide text-indigo-800 dark:text-indigo-300;
   }
 }

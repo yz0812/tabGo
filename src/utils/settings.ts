@@ -6,6 +6,8 @@ export type GroupSortMode = 'default' | 'name' | 'append';
 export interface SyncData {
   /** 不参与分组的域名，匹配自身及其所有子域名 */
   whitelist: string[];
+  /** 按浏览器分组标题进行不区分大小写的包含匹配 */
+  groupWhitelist: string[];
   /** 自定义分组：{ 分组名: [域名...] } */
   groupNames: Record<string, string[]>;
   /** 不参与分组的扩展 ID（特殊值 newtab 表示新标签页） */
@@ -31,6 +33,7 @@ export type Settings = SyncData & LocalSettings;
 
 export const SYNC_DEFAULTS: SyncData = {
   whitelist: [],
+  groupWhitelist: ['Muse'],
   groupNames: {},
   extensionWhitelist: [],
 };

@@ -4,6 +4,8 @@ import { browser, type Browser } from 'wxt/browser';
 import AppIcon from '@/components/AppIcon.vue';
 import FavIcon from '@/components/FavIcon.vue';
 import ToggleSwitch from '@/components/ToggleSwitch.vue';
+import { useBrowserTabs } from '@/composables/useBrowserTabs';
+import { groupKeyword, matchesGroup, normalizeGroupKeywords } from '@/utils/groupWhitelist';
 import { useSettings } from '@/composables/useSettings';
 import type { GroupResolution } from '@/utils/grouping';
 import { sendMessage, type WindowAction } from '@/utils/messages';
@@ -19,6 +21,18 @@ import {
 const { settings, set } = useSettings();
 
 const tab = ref<Browser.tabs.Tab>();
+const { tabs, groups } = useBrowserTabs();
+const currentGroup = computed(() => {
+  const current = tabs.value.find((item) => item.id === tab.value?.id);
+  return groups.value.find((group) => group.id === current?.groupId);
+});
+const protectedGroup = computed(() => matchesGroup(currentGroup.value?.title, settings.groupWhitelist));
+
+async function protectGroup() {
+  const keyword = groupKeyword(currentGroup.value?.title ?? '');
+  if (keyword) await updateSetting('groupWhitelist', (list) => normalizeGroupKeywords([...list, keyword]));
+}
+
 const site = ref<GroupResolution | null>(null);
 const groupNameInput = ref('');
 const busy = ref<string | null>(null);
@@ -95,42 +109,47 @@ const toggles = [
   { key: 'enableTabSearch', label: '页面内标签搜索' },
 ] as const;
 
-function open(hash = '') {
-  void openDashboard(hash);
+async function open(hash = '') {
+  await openDashboard(hash);
   window.close();
 }
 </script>
 
 <template>
-  <div class="w-[340px] space-y-3 p-3">
-    <!-- 标题栏 -->
-    <header class="flex items-center justify-between px-1">
-      <div class="flex items-center gap-2">
-        <img src="/icons/icon48.png" class="size-6" alt="" />
-        <span class="text-base font-bold text-blue-600 dark:text-blue-400">TabGo</span>
-      </div>
-      <button class="btn btn-ghost px-2" title="打开控制台" @click="open()">
-        <AppIcon name="squares" />
-        控制台
+  <div class="w-[360px] space-y-3 p-4">
+    <header class="flex items-center gap-2">
+      <img src="/brand.svg" class="size-7" alt="" />
+      <span class="text-lg font-bold tracking-tight">TabGo</span>
+      <button class="btn btn-ghost ml-auto p-2" title="打开设置" @click="open('/settings')">
+        <AppIcon name="cog" :size="19" />
       </button>
     </header>
 
-    <!-- 当前网站 -->
-    <section class="card p-3">
+    <section class="card p-3.5">
       <div class="flex items-center gap-2.5">
-        <FavIcon :src="tab?.favIconUrl" :size="20" />
+        <div class="stat-icon size-9">
+          <FavIcon v-if="tab?.favIconUrl" :src="tab.favIconUrl" :size="19" />
+          <AppIcon v-else name="globe" :size="20" />
+        </div>
         <div class="min-w-0 flex-1">
-          <div class="truncate text-sm font-semibold">{{ site?.key ?? '当前页面' }}</div>
-          <div class="muted truncate text-xs">
-            <template v-if="!site?.key">此页面不参与分组</template>
-            <template v-else-if="site.whitelistRule">白名单中（规则：{{ site.whitelistRule }}），不参与分组</template>
-            <template v-else-if="!site.name">不参与分组</template>
-            <template v-else>
-              分组：<span class="font-medium text-slate-700 dark:text-slate-200">{{ site.name }}</span>
-              <span v-if="site.aliasRule">（自定义）</span>
-            </template>
+          <div class="truncate font-semibold">{{ site?.key ?? '当前页面' }}</div>
+          <div class="muted truncate text-xs" :title="currentGroup?.title">
+            {{ currentGroup ? currentGroup.title || '未命名分组' : '未分组' }}
           </div>
         </div>
+        <button v-if="protectedGroup" class="protection-badge" title="管理分组白名单" @click="open('/group-whitelist')">
+          <AppIcon name="shield" :size="14" />已保护
+        </button>
+        <button v-else-if="currentGroup?.title" class="btn btn-secondary px-2 text-xs" @click="protectGroup">
+          <AppIcon name="shield" :size="14" />保护此组
+        </button>
+      </div>
+      <div class="muted mt-2 truncate text-xs">
+        <template v-if="protectedGroup">分组白名单已生效，整理时保留组内标签。</template>
+        <template v-else-if="site?.whitelistRule">网站白名单 · {{ site.whitelistRule }}</template>
+        <template v-else-if="!site?.name">此页面不参与分组</template>
+        <template v-else-if="matchesGroup(site.name, settings.groupWhitelist)">目标组「{{ site.name }}」受保护，跳过分组</template>
+        <template v-else>按{{ site.aliasRule ? '自定义规则' : '默认规则' }}归入「{{ site.name }}」</template>
       </div>
 
       <!-- 网页：设置分组名称 / 白名单 -->
@@ -150,7 +169,7 @@ function open(hash = '') {
         <div class="flex gap-2">
           <button class="btn btn-secondary flex-1" @click="toggleWhitelist">
             <AppIcon name="shield" />
-            {{ site.whitelistRule ? '移出白名单' : '加入白名单' }}
+            {{ site.whitelistRule ? '移出网站白名单' : '加入网站白名单' }}
           </button>
           <button v-if="site.aliasRule && !site.whitelistRule" class="btn btn-secondary flex-1" @click="resetGroupName">
             恢复默认名称
@@ -168,11 +187,12 @@ function open(hash = '') {
     </section>
 
     <!-- 窗口操作 -->
-    <section class="grid grid-cols-4 gap-2">
+    <section class="grid grid-cols-4 gap-1.5">
       <button
         v-for="action in actions"
         :key="action.type"
-        class="card flex flex-col items-center gap-1 px-1 py-2.5 text-xs transition-colors hover:border-blue-300 hover:text-blue-600 disabled:opacity-60 dark:hover:border-blue-500 dark:hover:text-blue-400"
+        class="flex flex-col items-center gap-1.5 rounded-xl px-1 py-2.5 text-xs font-medium transition-colors disabled:opacity-60"
+        :class="action.type === 'regroup' ? 'bg-brand text-white hover:bg-indigo-700' : 'card hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300'"
         :disabled="busy !== null"
         @click="run(action.type)"
       >
@@ -186,7 +206,7 @@ function open(hash = '') {
       <label
         v-for="toggle in toggles"
         :key="toggle.key"
-        class="flex items-center justify-between px-3 py-2.5 text-sm"
+        class="flex items-center justify-between px-4 py-2 text-sm"
       >
         {{ toggle.label }}
         <ToggleSwitch
@@ -197,10 +217,13 @@ function open(hash = '') {
       </label>
     </section>
 
-    <footer class="flex justify-between px-1 text-xs">
-      <button class="muted hover:text-blue-600" @click="open('/rules')">分组规则</button>
-      <button class="muted hover:text-blue-600" @click="open('/whitelist')">白名单</button>
-      <button class="muted hover:text-blue-600" @click="open('/settings')">全部设置</button>
+    <footer class="flex items-center justify-between px-1 text-xs">
+      <button class="muted hover:text-indigo-600 dark:hover:text-indigo-300" @click="open('/rules')">分组规则</button>
+      <button class="muted hover:text-indigo-600 dark:hover:text-indigo-300" @click="open('/group-whitelist')">分组白名单</button>
+      <button class="muted hover:text-indigo-600 dark:hover:text-indigo-300" @click="open('/whitelist')">网站白名单</button>
+      <button class="btn btn-ghost px-0 text-xs font-semibold text-brand dark:text-indigo-300" @click="open()">
+        控制台<AppIcon name="external" :size="14" />
+      </button>
     </footer>
   </div>
 </template>

@@ -56,7 +56,7 @@ const sortModes: { value: GroupSortMode; label: string }[] = [
         <SettingItem title="手风琴模式" description="切换到某个分组或展开某个分组时，自动折叠同一窗口的其他分组">
           <ToggleSwitch :model-value="settings.accordion" @update:model-value="set('accordion', $event)" />
         </SettingItem>
-        <SettingItem title="浏览器启动时关闭已分组的标签" description="仅在浏览器启动时执行一次，适合把分组当作临时工作区的用法">
+        <SettingItem title="浏览器启动时关闭已分组的标签" description="仅在启动时执行一次，分组白名单中的标签会保留">
           <ToggleSwitch :model-value="settings.clearGroupedTabs" @update:model-value="set('clearGroupedTabs', $event)" />
         </SettingItem>
       </div>

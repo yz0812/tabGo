@@ -1,6 +1,7 @@
 import { browser, type Browser } from 'wxt/browser';
 import { colorForName } from '@/utils/colors';
 import { compareGroupNames, getGroupKey } from '@/utils/domain';
+import { matchesGroup } from '@/utils/groupWhitelist';
 import { createGroupContext, resolveGroup, type GroupContext, type GroupResolution } from '@/utils/grouping';
 import type { ContentMessage, Message, MessageMap, SearchTab, WindowAction } from '@/utils/messages';
 import { openDashboard } from '@/utils/navigation';
@@ -15,7 +16,7 @@ const MRU_LIMIT = 100;
 
 /** 这些设置变化后需要对所有窗口重新分组 */
 const REGROUP_KEYS = new Set([
-  'subdomainEnabled', 'groupTop', 'groupSortMode', 'groupNames', 'whitelist',
+  'subdomainEnabled', 'groupTop', 'groupSortMode', 'groupNames', 'whitelist', 'groupWhitelist',
   'extensionWhitelist', 'extensionReplace', 'enableNewtabGrouping', 'minGroupSize',
 ]);
 const SETTING_KEYS = new Set<string>([...SYNC_KEYS, ...LOCAL_KEYS]);
@@ -114,19 +115,64 @@ export default defineBackground(() => {
     }
   }
 
-  // ---------------------------------------------------------------------------
+  // 其他扩展会先建组再设置标题。暂缓处理刚创建的空标题组，避免抢走其中的标签。
+  const pendingTitles = new Set<number>();
+  browser.tabGroups.onCreated.addListener((group) => {
+    if (group.title) return;
+    pendingTitles.add(group.id);
+    setTimeout(() => {
+      if (pendingTitles.delete(group.id)) scheduleGroup(group.windowId);
+    }, 2000);
+  });
+
+  function isEditable(group: TabGroup, settings: Settings) {
+    return (!!group.title || !pendingTitles.has(group.id)) && !matchesGroup(group.title, settings.groupWhitelist);
+  }
+
+  async function editableGroups(windowId: number) {
+    const [{ settings }, groups] = await Promise.all([getContext(), browser.tabGroups.query({ windowId })]);
+    return groups.filter((group) => isEditable(group, settings));
+  }
+
+  async function editableGroupedTabs(windowId: number) {
+    const [tabs, groups] = await Promise.all([browser.tabs.query({ windowId }), editableGroups(windowId)]);
+    const ids = new Set(groups.map((group) => group.id));
+    return { tabs, grouped: tabs.filter((tab) => ids.has(tab.groupId)).map((tab) => tab.id!) };
+  }
+
   // 核心分组逻辑：先计算目标状态，只对有变化的标签调用 API
-  // ---------------------------------------------------------------------------
   async function groupWindow(windowId: number) {
     const ctx = await getContext();
     const { minGroupSize, groupSortMode, groupTop } = ctx.settings;
     const [tabs, groups, managedIds] = await Promise.all([
       browser.tabs.query({ windowId }),
-      browser.tabGroups.query({ windowId }),
+      editableGroups(windowId),
       getManagedGroupIds(),
     ]);
 
     const groupById = new Map(groups.map((group) => [group.id, group]));
+    const originalGroups = new Map(tabs.map((tab) => [tab.id, tab.groupId]));
+
+    // 拖动重试或连续处理多个分组时，Muse 可能已接管标签或更改组名。
+    // 仅复查将要移动的标签和相关分组。快照失效时按最新状态重新计算。
+    async function canMove(tabIds: number[], target?: TabGroup) {
+      const ids = new Set(tabIds.map((id) => originalGroups.get(id)!));
+      ids.delete(TAB_GROUP_ID_NONE);
+      if (target) ids.add(target.id);
+      const checks = await Promise.all([
+        ...tabIds.map(async (id) => {
+          const tab = await browser.tabs.get(id).catch(() => null);
+          return tab?.windowId === windowId && tab.groupId === originalGroups.get(id);
+        }),
+        ...Array.from(ids, async (id) => {
+          const group = await browser.tabGroups.get(id).catch(() => null);
+          return group?.windowId === windowId && group.title === groupById.get(id)?.title && isEditable(group, ctx.settings);
+        }),
+      ]);
+      if (checks.every(Boolean) && ctx === await getContext()) return true;
+      scheduleGroup(windowId);
+      return false;
+    }
     const groupByTitle = new Map<string, TabGroup>();
     for (const group of groups) {
       if (group.title && !groupByTitle.has(group.title)) groupByTitle.set(group.title, group);
@@ -140,8 +186,11 @@ export default defineBackground(() => {
 
     for (const tab of tabs) {
       if (tab.pinned || tab.id === undefined) continue;
+      const current = groupById.get(tab.groupId);
+      // 白名单组及快照中尚未出现的新组均不计入成组阈值，也不参与拆组。
+      if (tab.groupId !== TAB_GROUP_ID_NONE && !current) continue;
       const res = resolveGroup(tab.pendingUrl || tab.url, ctx);
-      const current = tab.groupId !== TAB_GROUP_ID_NONE ? groupById.get(tab.groupId) : undefined;
+      if (res.name && matchesGroup(res.name, ctx.settings.groupWhitelist)) continue;
       if (res.name) {
         let bucket = buckets.get(res.name);
         if (!bucket) buckets.set(res.name, (bucket = []));
@@ -165,10 +214,13 @@ export default defineBackground(() => {
       const missing = entries.filter(({ tab }) => tab.groupId !== existing?.id).map(({ tab }) => tab.id!);
       if (!missing.length) continue;
 
-      if (existing) {
-        await withRetry(() => browser.tabs.group({ groupId: existing.id, tabIds: missing as [number, ...number[]] }));
-      } else {
-        const groupId = await withRetry(() => browser.tabs.group({ tabIds: missing as [number, ...number[]], createProperties: { windowId } }));
+      const groupId = await withRetry(async () => {
+        if (!await canMove(missing, existing)) return;
+        const tabIds = missing as [number, ...number[]];
+        return browser.tabs.group(existing ? { groupId: existing.id, tabIds } : { tabIds, createProperties: { windowId } });
+      });
+      if (groupId === undefined) return;
+      if (!existing) {
         await withRetry(() => browser.tabGroups.update(groupId, { title: name, color: colorForName(name) }));
         await markManaged(groupId);
         if (groupSortMode === 'append') await withRetry(() => browser.tabGroups.move(groupId, { index: -1 }));
@@ -176,7 +228,9 @@ export default defineBackground(() => {
     }
 
     if (toUngroup.length) {
-      await withRetry(() => browser.tabs.ungroup(toUngroup as [number, ...number[]]));
+      await withRetry(async () => {
+        if (await canMove(toUngroup)) await browser.tabs.ungroup(toUngroup as [number, ...number[]]);
+      });
     }
 
     if (groupTop || groupSortMode === 'name') {
@@ -188,7 +242,7 @@ export default defineBackground(() => {
   async function reorderWindow(windowId: number, settings: Settings) {
     const [tabs, groups] = await Promise.all([
       browser.tabs.query({ windowId }),
-      browser.tabGroups.query({ windowId }),
+      editableGroups(windowId),
     ]);
     tabs.sort((a, b) => a.index - b.index);
 
@@ -229,13 +283,14 @@ export default defineBackground(() => {
   }
 
   async function ungroupWindow(windowId: number) {
-    const tabs = await browser.tabs.query({ windowId });
-    const tabIds = tabs.filter((tab) => tab.groupId !== TAB_GROUP_ID_NONE).map((tab) => tab.id!);
-    if (tabIds.length) await withRetry(() => browser.tabs.ungroup(tabIds as [number, ...number[]]));
+    await withRetry(async () => {
+      const { grouped } = await editableGroupedTabs(windowId);
+      if (grouped.length) await browser.tabs.ungroup(grouped as [number, ...number[]]);
+    });
   }
 
   async function setCollapsed(windowId: number, collapsed: boolean, exceptGroupId = TAB_GROUP_ID_NONE) {
-    const groups = await browser.tabGroups.query({ windowId });
+    const groups = await editableGroups(windowId);
     await Promise.all(
       groups
         .filter((group) => group.id !== exceptGroupId && group.collapsed !== collapsed)
@@ -323,10 +378,9 @@ export default defineBackground(() => {
   async function closeGroupedTabsOnStartup() {
     const { settings } = await getContext();
     if (!settings.clearGroupedTabs) return;
-    const windows = await browser.windows.getAll({ populate: true, windowTypes: ['normal'] });
+    const windows = await browser.windows.getAll({ windowTypes: ['normal'] });
     for (const win of windows) {
-      const tabs = win.tabs ?? [];
-      const grouped = tabs.filter((tab) => tab.groupId !== TAB_GROUP_ID_NONE).map((tab) => tab.id!);
+      const { tabs, grouped } = await editableGroupedTabs(win.id!);
       if (!grouped.length) continue;
       // 避免整个窗口被关闭
       if (grouped.length === tabs.length) await browser.tabs.create({ windowId: win.id, active: true });
@@ -381,6 +435,7 @@ export default defineBackground(() => {
 
   // 手风琴模式：手动展开一个分组时折叠同窗口的其他分组
   browser.tabGroups.onUpdated.addListener(async (group) => {
+    if (group.title) pendingTitles.delete(group.id);
     if (group.collapsed) return;
     const { settings } = await getContext();
     if (settings.accordion) await setCollapsed(group.windowId, true, group.id);

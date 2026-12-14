@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 import { browser } from 'wxt/browser';
 import AppIcon from '@/components/AppIcon.vue';
+import { normalizeGroupKeywords } from '@/utils/groupWhitelist';
 import { DEFAULTS, LOCAL_KEYS, loadSettings, saveSettings, SYNC_KEYS, type Settings } from '@/utils/settings';
 
 defineProps<{ query: URLSearchParams }>();
@@ -29,6 +30,11 @@ function uniq(list: unknown): string[] {
 function buildPatch(imported: Record<string, unknown>, current: Settings): Partial<Settings> {
   const replace = mode.value === 'replace';
   const patch: Partial<Settings> = {};
+
+  if (Array.isArray(imported.groupWhitelist)) {
+    const keywords = uniq(imported.groupWhitelist);
+    patch.groupWhitelist = normalizeGroupKeywords(replace ? keywords : [...current.groupWhitelist, ...keywords]);
+  }
 
   for (const key of ['whitelist', 'extensionWhitelist'] as const) {
     if (!(key in imported)) continue;
@@ -75,7 +81,7 @@ async function onFileSelected(event: Event) {
 }
 
 async function resetAll() {
-  if (!confirm('确定恢复默认设置吗？白名单、分组规则和所有设置都会被清空，此操作不可撤销。')) return;
+  if (!confirm('确定恢复默认设置吗？将清空自定义规则，分组白名单恢复为 Muse。此操作不可撤销。')) return;
   await Promise.all([browser.storage.sync.remove(SYNC_KEYS), browser.storage.local.remove(LOCAL_KEYS)]);
   message.value = { type: 'ok', text: '已恢复默认设置' };
 }
@@ -87,7 +93,7 @@ async function resetAll() {
       <div class="flex items-start justify-between gap-6">
         <div>
           <div class="text-sm font-semibold">导出配置</div>
-          <div class="muted mt-1 text-xs">导出白名单、分组规则、扩展白名单和全部设置为 JSON 文件</div>
+          <div class="muted mt-1 text-xs">将分组规则、网站和分组白名单、扩展白名单和全部设置导出为 JSON 文件</div>
         </div>
         <button class="btn btn-primary" @click="exportConfig"><AppIcon name="download" />导出</button>
       </div>
@@ -112,7 +118,7 @@ async function resetAll() {
       <div class="flex items-start justify-between gap-6">
         <div>
           <div class="text-sm font-semibold text-red-600 dark:text-red-400">恢复默认设置</div>
-          <div class="muted mt-1 text-xs">清空所有规则和设置。建议先导出备份</div>
+          <div class="muted mt-1 text-xs">清空自定义配置，分组白名单恢复为 Muse。建议先导出备份</div>
         </div>
         <button class="btn btn-danger border border-red-200 dark:border-red-900" @click="resetAll">恢复默认</button>
       </div>

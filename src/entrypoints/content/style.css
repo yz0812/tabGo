@@ -10,8 +10,8 @@
   --muted: #6b7280;
   --border: #e5e7eb;
   --hover: #f3f4f6;
-  --selected: #eff6ff;
-  --accent: #2563eb;
+  --selected: #EEF2FF;
+  --accent: #4F46E5;
   --backdrop: rgba(15, 23, 42, 0.28);
 }
 @media (prefers-color-scheme: dark) {
@@ -21,8 +21,8 @@
     --muted: #9ca3af;
     --border: #374151;
     --hover: #273244;
-    --selected: #1e3a5f;
-    --accent: #60a5fa;
+    --selected: #303763;
+    --accent: #a5b4fc;
     --backdrop: rgba(0, 0, 0, 0.5);
   }
 }
